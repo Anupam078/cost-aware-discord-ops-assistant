@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ops Assistant · Control Dashboard</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #1c2230; --muted: #667085; --line: #e4e7ec;
+    --accent: #4f46e5; --green: #16a34a; --red: #dc2626; --amber: #d97706; --blue: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--panel);
+           border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 2; }
+  header h1 { font-size: 17px; margin: 0; }
+  header .spacer { flex: 1; }
+  .pill { font-size: 12px; padding: 3px 10px; border-radius: 999px; background: #eef0f3; color: var(--muted); }
+  .pill.ok { background: #dcfce7; color: #166534; }
+  .pill.bad { background: #fee2e2; color: #991b1b; }
+  input { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; width: 150px; }
+  main { max-width: 1200px; margin: 0 auto; padding: 20px 24px 60px; }
+  h2 { font-size: 15px; margin: 26px 0 10px; display: flex; align-items: center; gap: 8px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi .label { color: var(--muted); font-size: 12px; }
+  .kpi .value { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .kpi .sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #eef0f3; margin-top: 8px; }
+  .bar span { display: block; height: 100%; }
+  .legend { display: flex; gap: 10px; font-size: 12px; color: var(--muted); margin-top: 6px; flex-wrap: wrap; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; }
+  .approval { padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; gap: 12px; }
+  .approval + .approval { border-top: 1px solid var(--line); }
+  .approval .meta { color: var(--muted); font-size: 12px; }
+  .approval .body { white-space: pre-wrap; margin-top: 6px; }
+  .actions { display: flex; gap: 8px; align-items: start; }
+  button { font: inherit; border: 0; border-radius: 6px; padding: 7px 14px; cursor: pointer; color: #fff; }
+  button.approve { background: var(--green); } button.reject { background: var(--red); }
+  button:disabled { opacity: .5; cursor: default; }
+  .empty { padding: 18px; color: var(--muted); text-align: center; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 500; background: #fafbfc; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  td.prompt { max-width: 380px; }
+  td.prompt div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  td.prompt .err { color: var(--red); font-size: 12px; white-space: normal; }
+  .status { font-size: 12px; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .s-completed, .s-posted { background: #dcfce7; color: #166534; }
+  .s-pending_approval { background: #fef3c7; color: #92400e; }
+  .s-rejected { background: #fee2e2; color: #991b1b; }
+  .s-failed { background: #fecaca; color: #7f1d1d; }
+  .s-running, .s-approved { background: #dbeafe; color: #1e40af; }
+  .route { font-size: 12px; font-weight: 600; }
+  .r-simple { color: var(--blue); } .r-strong { color: var(--accent); } .r-cache { color: var(--green); }
+  #toast { position: fixed; bottom: 20px; right: 20px; background: #111827; color: #fff; padding: 10px 14px;
+           border-radius: 8px; opacity: 0; transition: opacity .2s; max-width: 420px; }
+  #toast.show { opacity: .95; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🛠️ Ops Assistant — Control Dashboard</h1>
+  <span id="bot" class="pill">bot: …</span>
+  <span class="spacer"></span>
+  <label class="pill">operator <input id="actor" placeholder="your name"></label>
+  <span id="updated" class="pill">—</span>
+</header>
+<main>
+  <h2>Inference &amp; cost</h2>
+  <div class="kpis" id="kpis"></div>
+
+  <h2>Pending approvals <span id="pendingCount" class="pill">0</span></h2>
+  <div class="card" id="approvals"><div class="empty">Loading…</div></div>
+
+  <h2>Recent agent runs</h2>
+  <div class="card" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>#</th><th>Time</th><th>Source</th><th>Prompt</th><th>Route</th><th>Status</th>
+        <th class="num">Latency</th><th class="num">Tokens</th><th class="num">Cost</th></tr></thead>
+      <tbody id="runs"><tr><td colspan="9" class="empty">Loading…</td></tr></tbody>
+    </table>
+  </div>
+
+  <h2>Decided approvals</h2>
+  <div class="card" style="overflow-x:auto">
+    <table>
+      <thead><tr><th>#</th><th>Title</th><th>Target</th><th>Status</th><th>Decided by</th><th>Via</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const usd = (v) => "$" + (v || 0).toFixed(6);
+const ms = (v) => v == null ? "—" : Math.round(v) + " ms";
+const time = (t) => new Date(t * 1000).toLocaleTimeString();
+
+const actor = $("actor");
+actor.value = localStorage.getItem("actor") || "dashboard-operator";
+actor.addEventListener("change", () => localStorage.setItem("actor", actor.value));
+
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 3500);
+}
+
+async function getJSON(url) {
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(url + " → " + r.status);
+  return r.json();
+}
+
+function renderKpis(m) {
+  const total = m.total_requests || 0;
+  const pct = (n) => total ? (100 * n / total) : 0;
+  $("kpis").innerHTML = `
+    <div class="kpi"><div class="label">Total requests</div><div class="value">${total}</div>
+      <div class="sub">${m.completed} completed · ${m.failed} failed</div></div>
+    <div class="kpi"><div class="label">Cache hit rate</div><div class="value">${(100 * m.cache_hit_rate).toFixed(0)}%</div>
+      <div class="sub">${m.cache_hits} hits · saved ${usd(m.cost_saved_usd)}</div></div>
+    <div class="kpi"><div class="label">Model tier split</div>
+      <div class="bar"><span style="width:${pct(m.simple_count)}%;background:var(--blue)"></span>
+        <span style="width:${pct(m.strong_count)}%;background:var(--accent)"></span>
+        <span style="width:${pct(m.cache_count)}%;background:var(--green)"></span></div>
+      <div class="legend"><span><i class="dot" style="background:var(--blue)"></i>simple ${m.simple_count}</span>
+        <span><i class="dot" style="background:var(--accent)"></i>strong ${m.strong_count}</span>
+        <span><i class="dot" style="background:var(--green)"></i>cache ${m.cache_count}</span></div></div>
+    <div class="kpi"><div class="label">Avg latency</div><div class="value">${ms(m.avg_latency_ms)}</div>
+      <div class="sub">model ${ms(m.avg_model_latency_ms)} · cache ${ms(m.avg_cache_latency_ms)}</div></div>
+    <div class="kpi"><div class="label">Cost / completed task</div><div class="value">${usd(m.cost_per_completed_task_usd)}</div>
+      <div class="sub">total ${usd(m.total_cost_usd)} · ${m.total_tokens} tokens</div></div>
+    <div class="kpi"><div class="label">Run statuses</div><div class="value" style="font-size:16px">
+      ⏳ ${m.pending_approval} · ✖️ ${m.rejected} · ⚠️ ${m.failed}</div><div class="sub">pending · rejected · failed</div></div>`;
+}
+
+function renderApprovals(list) {
+  $("pendingCount").textContent = list.length;
+  if (!list.length) { $("approvals").innerHTML = `<div class="empty">No announcements waiting for approval.</div>`; return; }
+  $("approvals").innerHTML = list.map(a => `
+    <div class="approval">
+      <div>
+        <div><strong>#${a.id} · ${esc(a.title)}</strong></div>
+        <div class="meta">to #${esc(a.target_channel)} · requested by ${esc(a.requested_by)} · ${time(a.created_at)} · run #${a.run_id ?? "—"}</div>
+        <div class="body">${esc(a.body)}</div>
+      </div>
+      <div class="actions">
+        <button class="approve" onclick="decide(${a.id}, 'approve', this)">Approve</button>
+        <button class="reject" onclick="decide(${a.id}, 'reject', this)">Reject</button>
+      </div>
+    </div>`).join("");
+}
+
+function renderRuns(runs) {
+  if (!runs.length) { $("runs").innerHTML = `<tr><td colspan="9" class="empty">No runs yet — mention the bot in Discord.</td></tr>`; return; }
+  $("runs").innerHTML = runs.map(r => `
+    <tr>
+      <td>${r.id}</td><td>${time(r.created_at)}</td><td>${esc(r.source)}</td>
+      <td class="prompt"><div title="${esc(r.prompt)}">${esc(r.prompt)}</div>
+        ${r.tools_used ? `<div class="meta" style="font-size:12px;color:var(--muted)">tools: ${esc(r.tools_used)}</div>` : ""}
+        ${r.error ? `<div class="err">${esc(r.error)}</div>` : ""}</td>
+      <td><span class="route r-${esc(r.route)}">${esc(r.route || "—")}</span>
+        <div style="font-size:11px;color:var(--muted)" title="${esc(r.route_reason)}">${esc(r.model || "")}</div></td>
+      <td><span class="status s-${esc(r.status)}">${esc(r.status)}</span></td>
+      <td class="num">${ms(r.latency_ms)}</td>
+      <td class="num">${(r.prompt_tokens || 0) + (r.completion_tokens || 0)}</td>
+      <td class="num">${r.cache_hit ? `<span title="saved ${usd(r.cost_saved_usd)}">$0 ⚡</span>` : usd(r.cost_usd)}</td>
+    </tr>`).join("");
+}
+
+function renderHistory(list) {
+  const decided = list.filter(a => a.status !== "pending_approval").slice(0, 15);
+  $("history").innerHTML = decided.length ? decided.map(a => `
+    <tr><td>${a.id}</td><td>${esc(a.title)}</td><td>#${esc(a.target_channel)}</td>
+      <td><span class="status s-${esc(a.status)}">${esc(a.status)}</span>${a.error ? `<div style="color:var(--red);font-size:12px">${esc(a.error)}</div>` : ""}</td>
+      <td>${esc(a.decided_by)}</td><td>${esc(a.decided_via)}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">Nothing decided yet.</td></tr>`;
+}
+
+async function decide(id, action, btn) {
+  // Disable both buttons immediately so a double-click can't send twice (server is idempotent anyway).
+  btn.parentElement.querySelectorAll("button").forEach(b => b.disabled = true);
+  try {
+    const r = await fetch(`/api/approvals/${id}/${action}`, {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({actor: actor.value || "dashboard-operator"}),
+    });
+    const data = await r.json();
+    toast(r.ok ? data.message : (data.detail || "Request failed"));
+  } catch (e) { toast("Network error: " + e.message); }
+  refresh();
+}
+
+const lastData = {};
+function renderIfChanged(key, data, render) {
+  const sig = JSON.stringify(data);
+  if (lastData[key] === sig) return;
+  lastData[key] = sig;
+  render(data);
+}
+
+async function refresh() {
+  try {
+    const [health, metrics, runs, pending, all] = await Promise.all([
+      getJSON("/api/health"), getJSON("/api/metrics"), getJSON("/api/runs?limit=40"),
+      getJSON("/api/approvals?status=pending_approval"), getJSON("/api/approvals?status=all"),
+    ]);
+    const b = health.bot || {};
+    $("bot").textContent = b.connected ? `bot: online as ${b.user}` : "bot: offline";
+    $("bot").className = "pill " + (b.connected ? "ok" : "bad");
+    // Only touch the DOM when a section's data actually changed. Re-rendering every poll would
+    // replace the Approve/Reject buttons under the operator's cursor and swallow clicks.
+    renderIfChanged("kpis", metrics, renderKpis);
+    renderIfChanged("approvals", pending, renderApprovals);
+    renderIfChanged("runs", runs, renderRuns);
+    renderIfChanged("history", all, renderHistory);
+    $("updated").textContent = "updated " + new Date().toLocaleTimeString();
+    $("updated").className = "pill";
+  } catch (e) {
+    $("updated").textContent = "API unreachable"; $("updated").className = "pill bad";
+  }
+}
+refresh();
+setInterval(refresh, 2000);  // simple polling = near-real-time without websockets
+</script>
+</body>
+</html>
