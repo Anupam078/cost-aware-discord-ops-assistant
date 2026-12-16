@@ -2,6 +2,8 @@
 
 A Discord bot for a remote engineering team. It answers questions, summarises channel discussions, saves and searches team notes, and drafts announcements that a human must approve. A web dashboard shows inference cost, latency, cache efficiency and run history, and lets an operator approve or reject pending announcements in real time.
 
+**🎥 Demo walkthrough (3–4 min):** [Watch on Google Drive](https://drive.google.com/file/d/1gc2U87hszqG5DBC5pUsjCCLHGvfAG6dl/view?usp=sharing)
+
 **Stack:** Python 3.11+ · `discord.py` 2.x · Groq API (OpenAI gpt-oss-20b + gpt-oss-120b) · FastAPI + Uvicorn · SQLite · vanilla HTML/JS dashboard
 
 ---
